@@ -101,7 +101,7 @@ contextBridge.exposeInMainWorld('fluxox', {
     list:         ()                    => ipcRenderer.invoke('delivery:list'),
     create:       (dto: unknown)        => ipcRenderer.invoke('delivery:create', dto),
     remove:       (id: number)          => ipcRenderer.invoke('delivery:remove', id),
-    cancel:       (id: number)          => ipcRenderer.invoke('delivery:cancel', id),
+    cancel:       (id: number, reason?: string) => ipcRenderer.invoke('delivery:cancel', id, reason),
     updateStatus: (id: number, st: unknown) => ipcRenderer.invoke('delivery:updateStatus', id, st),
     addItem:      (dto: unknown)        => ipcRenderer.invoke('delivery:addItem', dto),
     removeItem:   (id: number)          => ipcRenderer.invoke('delivery:removeItem', id),
@@ -114,9 +114,10 @@ contextBridge.exposeInMainWorld('fluxox', {
     createTable: (name: string)   => ipcRenderer.invoke('mesa:createTable', name),
     removeTable: (id: number)     => ipcRenderer.invoke('mesa:removeTable', id),
     openTable:   (id: number)     => ipcRenderer.invoke('mesa:openTable', id),
-    addItem:     (dto: unknown)   => ipcRenderer.invoke('mesa:addItem', dto),
-    removeItem:  (id: number)     => ipcRenderer.invoke('mesa:removeItem', id),
-    closeTable:  (dto: unknown)   => ipcRenderer.invoke('mesa:closeTable', dto),
+    addItem:     (dto: unknown)            => ipcRenderer.invoke('mesa:addItem', dto),
+    removeItem:  (id: number)              => ipcRenderer.invoke('mesa:removeItem', id),
+    closeTable:  (dto: unknown)            => ipcRenderer.invoke('mesa:closeTable', dto),
+    cancelTable: (id: number, reason?: string) => ipcRenderer.invoke('mesa:cancelTable', id, reason),
   },
 })
 

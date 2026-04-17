@@ -37,16 +37,18 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
   onClose:    () => void
   onRefresh:  () => Promise<void>
 }) {
-  const [items,      setItems]      = useState<DeliveryItem[]>(order.items)
-  const [total,      setTotal]      = useState(order.total)
-  const [status,     setStatus]     = useState<DeliveryStatus>(order.status)
-  const [addMode,    setAddMode]    = useState(false)
-  const [closing,    setClosing]    = useState(false)
-  const [confirming, setConfirming] = useState(false)
-  const [payment,    setPayment]    = useState<PaymentMethod>('dinheiro')
-  const [saving,     setSaving]     = useState(false)
-  const [addError,   setAddError]   = useState<string | null>(null)
-  const [closeError, setCloseError] = useState<string | null>(null)
+  const [items,           setItems]           = useState<DeliveryItem[]>(order.items)
+  const [total,           setTotal]           = useState(order.total)
+  const [deliveryFee]                         = useState(order.delivery_fee ?? 0)
+  const [status,          setStatus]          = useState<DeliveryStatus>(order.status)
+  const [addMode,         setAddMode]         = useState(false)
+  const [closing,         setClosing]         = useState(false)
+  const [confirming,      setConfirming]      = useState(false)
+  const [confirmingAdv,   setConfirmingAdv]   = useState(false)
+  const [payment,         setPayment]         = useState<PaymentMethod>('dinheiro')
+  const [saving,          setSaving]          = useState(false)
+  const [addError,        setAddError]        = useState<string | null>(null)
+  const [closeError,      setCloseError]      = useState<string | null>(null)
 
   // add item form
   const [codeSearch, setCodeSearch] = useState('')
@@ -60,7 +62,8 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
   const [splitBy,   setSplitBy]   = useState('2')
 
   const isFinished = status === 'entregue' || status === 'cancelado'
-  const cfg = STATUS_CONFIG[status]
+  const cfg        = STATUS_CONFIG[status]
+  const grandTotal = total + deliveryFee
 
   function applyStock(found: StockItem) {
     setStockId(String(found.id))
@@ -130,7 +133,7 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
     setSaving(true)
     const res = await window.fluxox.delivery.updateStatus(order.id, next)
     setSaving(false)
-    if (res.ok && res.data) { setStatus(res.data.status); await onRefresh() }
+    if (res.ok && res.data) { setStatus(res.data.status); setConfirmingAdv(false); await onRefresh() }
   }
 
   async function handleClose() {
@@ -142,13 +145,6 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
     setSaving(false)
     if (res.ok) { await onRefresh(); onClose() }
     else setCloseError(res.error ?? 'Erro ao finalizar.')
-  }
-
-  async function handleCancel() {
-    setSaving(true)
-    const res = await window.fluxox.delivery.cancel(order.id)
-    setSaving(false)
-    if (res.ok) { await onRefresh(); onClose() }
   }
 
   return (
@@ -166,8 +162,7 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
             <h2 className="font-semibold text-slate-100 mt-1 truncate">{order.client_name}</h2>
             {order.address && (
               <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1">
-                <span>📍</span>
-                <span className="truncate">{order.address}</span>
+                <span>📍</span><span className="truncate">{order.address}</span>
               </p>
             )}
             {order.notes && (
@@ -268,11 +263,23 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
         {/* Rodapé: total + ações */}
         {!addMode && (
           <div className="px-6 pt-3 pb-5 border-t border-slate-700 space-y-3 shrink-0">
-            {/* Total + dividir */}
+            {/* Total */}
             <div className="space-y-1">
+              {deliveryFee > 0 && (
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>Subtotal dos itens</span>
+                  <span>{fmt.format(total)}</span>
+                </div>
+              )}
+              {deliveryFee > 0 && (
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span>🛵 Taxa de entrega</span>
+                  <span>{fmt.format(deliveryFee)}</span>
+                </div>
+              )}
               <div className="flex items-center justify-between">
                 <span className="text-sm text-slate-400">Total do pedido</span>
-                <span className="text-xl font-bold text-slate-100">{fmt.format(total)}</span>
+                <span className="text-xl font-bold text-slate-100">{fmt.format(grandTotal)}</span>
               </div>
               {!isFinished && (
                 <div className="flex items-center justify-between">
@@ -294,7 +301,7 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
                 <div className="bg-indigo-500/10 border border-indigo-500/30 rounded-lg px-3 py-2 text-center">
                   <span className="text-xs text-slate-400">Por pessoa: </span>
                   <span className="text-base font-bold text-indigo-300">
-                    {fmt.format(total / (parseInt(splitBy) || 1))}
+                    {fmt.format(grandTotal / (parseInt(splitBy) || 1))}
                   </span>
                 </div>
               )}
@@ -303,12 +310,30 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
             {isFinished ? (
               <div className="text-center text-sm text-slate-500 py-2">
                 {status === 'entregue' ? '✅ Pedido entregue e venda registrada.' : '❌ Pedido cancelado.'}
+                {status === 'cancelado' && order.cancel_reason && (
+                  <p className="text-xs text-slate-600 mt-1 italic">Motivo: {order.cancel_reason}</p>
+                )}
+              </div>
+            ) : confirmingAdv ? (
+              /* Confirmação de avanço de status */
+              <div className="space-y-3">
+                <div className="bg-slate-900/60 rounded-lg px-4 py-3 text-center">
+                  <p className="text-sm text-slate-300">
+                    Avançar para <strong className="text-indigo-300">{STATUS_CONFIG[nextStatus(status)!]?.label}</strong>?
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setConfirmingAdv(false)} className="btn-ghost flex-1">Não</button>
+                  <button onClick={handleAdvanceStatus} disabled={saving}
+                    className="flex-1 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 text-white rounded-lg px-4 py-2 text-sm font-medium transition-colors">
+                    {saving ? 'Avançando...' : 'Sim, avançar'}
+                  </button>
+                </div>
               </div>
             ) : !closing ? (
               <div className="space-y-2">
-                {/* Avançar status */}
                 {nextStatus(status) && (
-                  <button onClick={handleAdvanceStatus} disabled={saving}
+                  <button onClick={() => setConfirmingAdv(true)} disabled={saving}
                     className="w-full py-2.5 rounded-lg border border-indigo-500/40 bg-indigo-500/10 text-indigo-300 hover:bg-indigo-500/20 text-sm font-medium transition-colors disabled:opacity-40">
                     {STATUS_CONFIG[nextStatus(status)!].icon} Avançar para {STATUS_CONFIG[nextStatus(status)!].label}
                   </button>
@@ -317,13 +342,9 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
                   className="w-full btn-primary py-2.5 disabled:opacity-40">
                   💳 Finalizar entrega
                 </button>
-                <button onClick={handleCancel} disabled={saving}
-                  className="w-full text-xs text-slate-500 hover:text-red-400 py-1 transition-colors">
-                  Cancelar pedido
-                </button>
               </div>
             ) : confirming ? (
-              /* ── Etapa 3: confirmação final ── */
+              /* Etapa 3: confirmação final */
               <div className="space-y-3">
                 <div className="bg-slate-900/60 rounded-lg p-4 space-y-2 text-sm">
                   <p className="text-slate-300 font-semibold text-center mb-3">Tudo certo com o pedido?</p>
@@ -346,6 +367,12 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
                         <span className="text-slate-300">{fmt.format(it.total)}</span>
                       </div>
                     ))}
+                    {deliveryFee > 0 && (
+                      <div className="flex justify-between text-xs">
+                        <span className="text-slate-400">🛵 Taxa de entrega</span>
+                        <span className="text-slate-300">{fmt.format(deliveryFee)}</span>
+                      </div>
+                    )}
                   </div>
                   <div className="flex justify-between text-xs border-t border-slate-700 pt-2">
                     <span className="text-slate-500">Pagamento</span>
@@ -353,7 +380,7 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
                   </div>
                   <div className="flex justify-between font-bold border-t border-slate-700 pt-2">
                     <span className="text-slate-300">Total</span>
-                    <span className="text-green-400">{fmt.format(total)}</span>
+                    <span className="text-green-400">{fmt.format(grandTotal)}</span>
                   </div>
                 </div>
                 {closeError && <p className="text-red-400 text-xs">{closeError}</p>}
@@ -365,7 +392,7 @@ function OrderModal({ order, stockItems, onClose, onRefresh }: {
                 </div>
               </div>
             ) : (
-              /* ── Etapa 2: forma de pagamento ── */
+              /* Etapa 2: forma de pagamento */
               <div className="space-y-3">
                 <p className="text-xs text-slate-400 font-medium">Forma de pagamento</p>
                 <div className="grid grid-cols-2 gap-2">
@@ -400,34 +427,36 @@ function NewOrderModal({ clients, onClose, onCreated }: {
   onClose:   () => void
   onCreated: (order: DeliveryOrder) => void
 }) {
-  const [clientId,    setClientId]    = useState('')
-  const [clientName,  setClientName]  = useState('')
-  const [address,     setAddress]     = useState('')
-  const [notes,       setNotes]       = useState('')
-  const [saving,      setSaving]      = useState(false)
-  const [error,       setError]       = useState<string | null>(null)
+  const [clientId,     setClientId]     = useState('')
+  const [clientName,   setClientName]   = useState('')
+  const [address,      setAddress]      = useState('')
+  const [notes,        setNotes]        = useState('')
+  const [deliveryFee,  setDeliveryFee]  = useState('')
+  const [entregador,   setEntregador]   = useState('')
+  const [saving,       setSaving]       = useState(false)
+  const [error,        setError]        = useState<string | null>(null)
 
   function selectClient(id: string) {
     setClientId(id)
     if (!id) { setClientName(''); setAddress(''); return }
     const c = clients.find(cl => String(cl.id) === id)
-    if (c) {
-      setClientName(c.name)
-      setAddress(c.address ?? '')
-    }
+    if (c) { setClientName(c.name); setAddress(c.address ?? '') }
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError(null)
     if (!clientName.trim()) { setError('Nome do cliente obrigatório.'); return }
+    const fee = parseFloat(deliveryFee.replace(',', '.')) || 0
 
     setSaving(true)
     const res = await window.fluxox.delivery.create({
-      client_id:   clientId ? parseInt(clientId) : null,
-      client_name: clientName.trim(),
-      address:     address.trim(),
-      notes:       notes.trim() || undefined,
+      client_id:    clientId ? parseInt(clientId) : null,
+      client_name:  clientName.trim(),
+      address:      address.trim(),
+      notes:        notes.trim() || undefined,
+      delivery_fee: fee > 0 ? fee : undefined,
+      entregador:   entregador.trim() || undefined,
     })
     setSaving(false)
     if (res.ok && res.data) { onCreated(res.data); onClose() }
@@ -463,6 +492,18 @@ function NewOrderModal({ clients, onClose, onCreated }: {
             <input className="input" placeholder="Rua, número, bairro..."
               value={address} onChange={e => setAddress(e.target.value.slice(0, 300))} />
           </div>
+          <div className="flex gap-2">
+            <div className="flex-1">
+              <label className="label">Taxa de entrega (R$)</label>
+              <input className="input" placeholder="0,00" inputMode="decimal"
+                value={deliveryFee} onChange={e => setDeliveryFee(e.target.value.replace(/[^0-9.,]/g, ''))} />
+            </div>
+          </div>
+          <div>
+            <label className="label">Entregador</label>
+            <input className="input" placeholder="Nome do entregador (opcional)"
+              value={entregador} onChange={e => setEntregador(e.target.value.slice(0, 100))} />
+          </div>
           <div>
             <label className="label">Observações</label>
             <textarea className="input resize-none" rows={2} placeholder="Ex: sem cebola, interfone 201..."
@@ -483,7 +524,7 @@ function NewOrderModal({ clients, onClose, onCreated }: {
 
 // ─── Página principal ─────────────────────────────────────────────────────────
 
-type FilterTab = 'ativos' | DeliveryStatus
+type FilterTab = 'ativos' | DeliveryStatus | 'historico'
 
 export default function DeliveryPage() {
   const [orders,     setOrders]     = useState<DeliveryOrder[]>([])
@@ -493,6 +534,22 @@ export default function DeliveryPage() {
   const [showNew,    setShowNew]    = useState(false)
   const [selected,   setSelected]   = useState<DeliveryOrder | null>(null)
   const [filter,     setFilter]     = useState<FilterTab>('ativos')
+
+  // Confirmação de avanço de status no card
+  const [confirmingAdvId, setConfirmingAdvId] = useState<number | null>(null)
+
+  // Cancelamento com motivo no card
+  const [cancellingId,     setCancellingId]     = useState<number | null>(null)
+  const [cancelReason,     setCancelReason]     = useState('')
+  const [cancelSaving,     setCancelSaving]     = useState(false)
+
+  // Histórico — pesquisa e filtros
+  const [histSearch,      setHistSearch]      = useState('')
+  const [histSort,        setHistSort]        = useState<'recente' | 'antigo'>('recente')
+  const [histPayment,     setHistPayment]     = useState<PaymentMethod | ''>('')
+  const [histEntregador,  setHistEntregador]  = useState('')
+  const [histDate,        setHistDate]        = useState('')
+  const [histExpanded,    setHistExpanded]    = useState<number | null>(null)
 
   async function load() {
     const [oRes, sRes, cRes] = await Promise.all([
@@ -508,18 +565,46 @@ export default function DeliveryPage() {
 
   useEffect(() => { load() }, [])
 
+  // Cancela pedido com motivo
+  async function handleCancel(order: DeliveryOrder) {
+    setCancelSaving(true)
+    const res = await window.fluxox.delivery.cancel(order.id, cancelReason.trim() || undefined)
+    setCancelSaving(false)
+    if (res.ok) {
+      setCancellingId(null)
+      setCancelReason('')
+      load()
+    }
+  }
+
+  // Filtragem das tabs ativas
+  const activeOrders = orders.filter(o => o.status !== 'entregue' && o.status !== 'cancelado')
   const filtered = filter === 'ativos'
-    ? orders.filter(o => o.status !== 'entregue')
-    : orders.filter(o => o.status === filter)
+    ? activeOrders
+    : filter === 'historico'
+      ? [] // tratado separado
+      : orders.filter(o => o.status === filter)
+
+  // Histórico filtrado + ordenado
+  const histOrders = orders
+    .filter(o => o.status === 'entregue' || o.status === 'cancelado')
+    .filter(o => !histSearch      || o.client_name.toLowerCase().includes(histSearch.toLowerCase()))
+    .filter(o => !histPayment     || o.payment_method === histPayment)
+    .filter(o => !histEntregador  || (o.entregador ?? '').toLowerCase().includes(histEntregador.toLowerCase()))
+    .filter(o => !histDate        || o.created_at.startsWith(histDate))
+    .sort((a, b) => histSort === 'recente'
+      ? new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+      : new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+    )
 
   const countByStatus = (s: DeliveryStatus) => orders.filter(o => o.status === s).length
 
   const TABS: { key: FilterTab; label: string; icon: string }[] = [
-    { key: 'ativos',    label: 'Ativos',        icon: '🔴' },
-    { key: 'pendente',  label: 'Pendente',       icon: '🕐' },
-    { key: 'em_preparo',label: 'Em Preparo',     icon: '🍳' },
-    { key: 'saiu',      label: 'Saiu',           icon: '🛵' },
-    { key: 'entregue',  label: 'Entregues',      icon: '✅' },
+    { key: 'ativos',     label: 'Ativos',    icon: '🔴' },
+    { key: 'pendente',   label: 'Pendente',  icon: '🕐' },
+    { key: 'em_preparo', label: 'Em Preparo',icon: '🍳' },
+    { key: 'saiu',       label: 'Saiu',      icon: '🛵' },
+    { key: 'historico',  label: 'Histórico', icon: '📋' },
   ]
 
   return (
@@ -530,7 +615,7 @@ export default function DeliveryPage() {
           <h1 className="text-xl font-semibold text-slate-100">Delivery</h1>
           {!loading && (
             <p className="text-xs text-slate-500 mt-0.5">
-              {orders.filter(o => o.status !== 'entregue').length} ativo{orders.filter(o => o.status !== 'entregue').length !== 1 ? 's' : ''} · {countByStatus('entregue')} entregue{countByStatus('entregue') !== 1 ? 's' : ''} hoje
+              {activeOrders.length} ativo{activeOrders.length !== 1 ? 's' : ''} · {countByStatus('entregue')} entregue{countByStatus('entregue') !== 1 ? 's' : ''}
             </p>
           )}
         </div>
@@ -541,8 +626,10 @@ export default function DeliveryPage() {
       <div className="flex gap-2 flex-wrap">
         {TABS.map(tab => {
           const count = tab.key === 'ativos'
-            ? orders.filter(o => o.status !== 'entregue').length
-            : countByStatus(tab.key as DeliveryStatus)
+            ? activeOrders.length
+            : tab.key === 'historico'
+              ? (countByStatus('entregue') + countByStatus('cancelado'))
+              : countByStatus(tab.key as DeliveryStatus)
           return (
             <button
               key={tab.key}
@@ -569,7 +656,164 @@ export default function DeliveryPage() {
         <div className="card text-center py-12 text-slate-500">Carregando...</div>
       )}
 
-      {!loading && filtered.length === 0 && (
+      {/* ─── Aba Histórico ─── */}
+      {!loading && filter === 'historico' && (
+        <div className="space-y-4">
+          {/* Filtros */}
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="relative">
+              <input className="input pr-8" placeholder="🔍 Cliente..."
+                value={histSearch} onChange={e => setHistSearch(e.target.value)} />
+              {histSearch && <button onClick={() => setHistSearch('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100 text-lg">×</button>}
+            </div>
+            <div className="relative">
+              <input className="input pr-8" placeholder="🛵 Entregador..."
+                value={histEntregador} onChange={e => setHistEntregador(e.target.value)} />
+              {histEntregador && <button onClick={() => setHistEntregador('')}
+                className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-100 text-lg">×</button>}
+            </div>
+            <div className="relative">
+              <select className="input" value={histPayment} onChange={e => setHistPayment(e.target.value as PaymentMethod | '')}>
+                <option value="">💳 Todos os pagamentos</option>
+                {(Object.entries(PAYMENT_LABELS) as [PaymentMethod, string][]).map(([k, v]) => (
+                  <option key={k} value={k}>{v}</option>
+                ))}
+              </select>
+            </div>
+            <div className="flex gap-1 items-center">
+              <input type="date" className="input flex-1 text-sm" value={histDate}
+                onChange={e => setHistDate(e.target.value)} />
+              {histDate && <button onClick={() => setHistDate('')}
+                className="text-slate-400 hover:text-slate-100 text-lg px-1">×</button>}
+            </div>
+          </div>
+
+          {/* Ordenação + resumo */}
+          <div className="flex items-center justify-between flex-wrap gap-2">
+            <p className="text-xs text-slate-500">
+              {histOrders.length} resultado{histOrders.length !== 1 ? 's' : ''}
+              {histOrders.filter(o => o.status === 'entregue').length > 0 && (
+                <span className="ml-2 text-green-400 font-medium">
+                  · Total: {fmt.format(histOrders.filter(o => o.status === 'entregue').reduce((s, o) => s + o.total + (o.delivery_fee ?? 0), 0))}
+                </span>
+              )}
+            </p>
+            <div className="flex gap-1 border border-slate-700 rounded-lg overflow-hidden text-xs">
+              <button onClick={() => setHistSort('recente')}
+                className={`px-3 py-2 transition-colors ${histSort === 'recente' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                Mais recente</button>
+              <button onClick={() => setHistSort('antigo')}
+                className={`px-3 py-2 transition-colors ${histSort === 'antigo' ? 'bg-indigo-600 text-white' : 'text-slate-400 hover:text-slate-200'}`}>
+                Mais antigo</button>
+            </div>
+          </div>
+
+          {histOrders.length === 0 ? (
+            <div className="card text-center py-12 text-slate-500">
+              <p className="text-3xl mb-2">📋</p>
+              <p>{histSearch || histEntregador || histPayment || histDate ? 'Nenhum resultado.' : 'Sem pedidos no histórico ainda.'}</p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {histOrders.map(order => {
+                const cfg        = STATUS_CONFIG[order.status]
+                const grandTotal = order.total + (order.delivery_fee ?? 0)
+                const isExpanded = histExpanded === order.id
+                return (
+                  <div key={order.id} className={`card cursor-pointer ${cfg.color}`}
+                    onClick={() => setHistExpanded(isExpanded ? null : order.id)}>
+                    {/* Linha principal */}
+                    <div className="flex items-center gap-3">
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-center gap-2 mb-0.5 flex-wrap">
+                          <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${cfg.badge}`}>
+                            {cfg.icon} {cfg.label}
+                          </span>
+                          <span className="text-xs text-slate-500">
+                            {new Date(order.created_at).toLocaleDateString('pt-BR')} · {new Date(order.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                          </span>
+                          {order.entregador && (
+                            <span className="text-xs text-indigo-400">🛵 {order.entregador}</span>
+                          )}
+                        </div>
+                        <p className="font-medium text-slate-200 truncate">{order.client_name}</p>
+                        {order.address && <p className="text-xs text-slate-500 truncate">📍 {order.address}</p>}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`font-bold text-base ${order.status === 'entregue' ? 'text-green-400' : 'text-slate-500'}`}>
+                          {fmt.format(grandTotal)}
+                        </p>
+                        {order.payment_method && (
+                          <p className="text-xs text-slate-500">{PAYMENT_LABELS[order.payment_method]}</p>
+                        )}
+                        <p className="text-xs text-slate-600">{isExpanded ? '▲' : '▼'} detalhes</p>
+                      </div>
+                    </div>
+
+                    {/* Detalhes expandidos */}
+                    {isExpanded && (
+                      <div className="mt-3 pt-3 border-t border-slate-700 space-y-2" onClick={e => e.stopPropagation()}>
+                        {/* Itens entregues */}
+                        <p className="text-xs font-semibold text-slate-400 uppercase tracking-wide">Itens</p>
+                        {order.items.length === 0 ? (
+                          <p className="text-xs text-slate-600 italic">Nenhum item registrado.</p>
+                        ) : (
+                          <div className="space-y-1">
+                            {order.items.map(it => (
+                              <div key={it.id} className="flex justify-between text-xs">
+                                <span className="text-slate-400">
+                                  {it.quantity % 1 === 0 ? it.quantity : it.quantity.toFixed(2)}× {it.product_name}
+                                </span>
+                                <span className="text-slate-300">{fmt.format(it.total)}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                        {/* Resumo financeiro */}
+                        <div className="border-t border-slate-700 pt-2 space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="text-slate-500">Subtotal produtos</span>
+                            <span className="text-slate-300">{fmt.format(order.total)}</span>
+                          </div>
+                          {(order.delivery_fee ?? 0) > 0 && (
+                            <div className="flex justify-between text-xs">
+                              <span className="text-slate-500">Taxa de entrega</span>
+                              <span className="text-slate-300">{fmt.format(order.delivery_fee ?? 0)}</span>
+                            </div>
+                          )}
+                          <div className="flex justify-between text-xs font-semibold">
+                            <span className="text-slate-400">Total pago</span>
+                            <span className={order.status === 'entregue' ? 'text-green-400' : 'text-slate-500'}>
+                              {fmt.format(grandTotal)}
+                            </span>
+                          </div>
+                        </div>
+                        {/* Info entregador */}
+                        {order.entregador && (
+                          <div className="flex justify-between text-xs pt-1 border-t border-slate-700">
+                            <span className="text-slate-500">Entregador</span>
+                            <span className="text-indigo-400 font-medium">🛵 {order.entregador}</span>
+                          </div>
+                        )}
+                        {order.cancel_reason && (
+                          <div className="flex justify-between text-xs pt-1 border-t border-slate-700">
+                            <span className="text-slate-500">Motivo cancelamento</span>
+                            <span className="text-red-400 italic max-w-[60%] text-right">{order.cancel_reason}</span>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ─── Tabs normais ─── */}
+      {!loading && filter !== 'historico' && filtered.length === 0 && (
         <div className="card text-center py-16 text-slate-500">
           <p className="text-4xl mb-3">🛵</p>
           <p className="font-medium">
@@ -585,33 +829,103 @@ export default function DeliveryPage() {
       )}
 
       {/* Grid de pedidos */}
-      {!loading && filtered.length > 0 && (
+      {!loading && filter !== 'historico' && filtered.length > 0 && (
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(order => {
-            const cfg  = STATUS_CONFIG[order.status]
-            const next = nextStatus(order.status)
+            const cfg    = STATUS_CONFIG[order.status]
+            const next   = nextStatus(order.status)
+            const isConfirmingAdv = confirmingAdvId === order.id
+            const isCancelling    = cancellingId === order.id
+            const grandTotal      = order.total + (order.delivery_fee ?? 0)
+
             return (
               <div
                 key={order.id}
-                className={`card cursor-pointer transition-all hover:scale-[1.01] select-none relative group ${cfg.color}`}
-                onClick={() => setSelected(order)}
+                className={`card cursor-pointer transition-all hover:scale-[1.01] select-none relative ${cfg.color}`}
+                onClick={() => {
+                  if (isConfirmingAdv || isCancelling) return
+                  setSelected(order)
+                }}
               >
-                {/* Badge de status */}
+                {/* Overlay: confirmar avanço de status */}
+                {isConfirmingAdv && (
+                  <div
+                    className="absolute inset-0 bg-slate-900/92 rounded-xl flex flex-col items-center justify-center gap-3 p-4 z-10"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <p className="text-sm text-slate-200 text-center font-medium">
+                      Avançar para<br/>
+                      <span className="text-indigo-300">{STATUS_CONFIG[next!].icon} {STATUS_CONFIG[next!].label}</span>?
+                    </p>
+                    <div className="flex gap-2 w-full">
+                      <button
+                        onClick={() => setConfirmingAdvId(null)}
+                        className="flex-1 text-xs py-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                      >Não</button>
+                      <button
+                        onClick={async e => {
+                          e.stopPropagation()
+                          const res = await window.fluxox.delivery.updateStatus(order.id, next!)
+                          if (res.ok) { setConfirmingAdvId(null); load() }
+                        }}
+                        className="flex-1 text-xs py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-white font-medium"
+                      >Sim</button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Overlay: cancelar com motivo */}
+                {isCancelling && (
+                  <div
+                    className="absolute inset-0 bg-slate-900/92 rounded-xl flex flex-col items-center justify-center gap-3 p-4 z-10"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <p className="text-sm text-slate-200 font-medium text-center">Cancelar pedido?</p>
+                    <input
+                      className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-red-500"
+                      placeholder="Motivo (opcional)"
+                      value={cancelReason}
+                      onChange={e => setCancelReason(e.target.value)}
+                      autoFocus
+                    />
+                    <div className="flex gap-2 w-full">
+                      <button
+                        onClick={() => { setCancellingId(null); setCancelReason('') }}
+                        className="flex-1 text-xs py-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                      >Não</button>
+                      <button
+                        onClick={() => handleCancel(order)}
+                        disabled={cancelSaving}
+                        className="flex-1 text-xs py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-medium"
+                      >{cancelSaving ? '...' : 'Cancelar pedido'}</button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Badge + hora + X */}
                 <div className="flex items-center justify-between mb-2">
                   <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${cfg.badge}`}>
                     {cfg.icon} {cfg.label}
                   </span>
-                  <span className="text-xs text-slate-500">
-                    {new Date(order.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs text-slate-500">
+                      {new Date(order.created_at).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}
+                    </span>
+                    {order.status !== 'entregue' && order.status !== 'cancelado' && (
+                      <button
+                        onClick={e => { e.stopPropagation(); setCancellingId(order.id); setCancelReason('') }}
+                        className="text-slate-600 hover:text-red-400 text-base leading-none transition-colors"
+                        title="Cancelar pedido"
+                      >✕</button>
+                    )}
+                  </div>
                 </div>
 
                 {/* Cliente */}
                 <p className="font-semibold text-slate-100 text-sm truncate">{order.client_name}</p>
                 {order.address && (
                   <p className="text-xs text-slate-500 mt-0.5 flex items-center gap-1 truncate">
-                    <span>📍</span>
-                    <span className="truncate">{order.address}</span>
+                    <span>📍</span><span className="truncate">{order.address}</span>
                   </p>
                 )}
 
@@ -619,37 +933,21 @@ export default function DeliveryPage() {
                 <div className="flex items-center justify-between mt-2">
                   <span className="text-xs text-slate-500">
                     {order.items.length} {order.items.length === 1 ? 'item' : 'itens'}
+                    {order.delivery_fee > 0 && <span className="ml-1 text-slate-600">· 🛵 {fmt.format(order.delivery_fee)}</span>}
                   </span>
                   <span className={`text-base font-bold ${order.status === 'entregue' ? 'text-green-400' : 'text-slate-100'}`}>
-                    {fmt.format(order.total)}
+                    {fmt.format(grandTotal)}
                   </span>
                 </div>
 
-                {/* Avançar status rápido */}
-                {next && (
+                {/* Avançar status — com confirmação */}
+                {next && !isCancelling && !isConfirmingAdv && (
                   <button
-                    onClick={async e => {
-                      e.stopPropagation()
-                      const res = await window.fluxox.delivery.updateStatus(order.id, next)
-                      if (res.ok) load()
-                    }}
+                    onClick={e => { e.stopPropagation(); setConfirmingAdvId(order.id); setCancellingId(null) }}
                     className="mt-3 w-full py-1.5 text-xs border border-dashed border-slate-600 text-slate-400 hover:border-indigo-500 hover:text-indigo-400 rounded-lg transition-colors"
                   >
                     → {STATUS_CONFIG[next].label}
                   </button>
-                )}
-
-                {/* Remover (só pendente, via hover) */}
-                {order.status === 'pendente' && (
-                  <button
-                    onClick={async e => {
-                      e.stopPropagation()
-                      const res = await window.fluxox.delivery.remove(order.id)
-                      if (res.ok) load()
-                    }}
-                    className="absolute top-2 right-2 text-slate-700 hover:text-red-400 text-sm opacity-0 group-hover:opacity-100 transition-opacity"
-                    title="Excluir pedido"
-                  >🗑</button>
                 )}
               </div>
             )

@@ -34,6 +34,18 @@ export class MesaService {
     getDb().prepare(`DELETE FROM mesa_tables WHERE id = ?`).run(id)
   }
 
+  cancelTable(id: number, reason?: string): MesaTable {
+    const db = getDb()
+    const t  = db.prepare(`SELECT * FROM mesa_tables WHERE id = ?`).get(id) as Omit<MesaTable, 'items' | 'total'> | undefined
+    if (!t) throw new Error('Mesa não encontrada.')
+    db.transaction(() => {
+      db.prepare(`DELETE FROM mesa_items WHERE table_id = ?`).run(id)
+      db.prepare(`UPDATE mesa_tables SET status='livre', opened_at=NULL WHERE id=?`).run(id)
+    })()
+    logActivity({ type: 'mesa_cancelled', entity_id: id, title: `Consumação cancelada: ${t.name}${reason ? ` — ${reason}` : ''}` })
+    return this.hydrate(db.prepare(`SELECT * FROM mesa_tables WHERE id = ?`).get(id) as Omit<MesaTable, 'items' | 'total'>)
+  }
+
   openTable(id: number): MesaTable {
     const row = getDb()
       .prepare(`UPDATE mesa_tables SET status='ocupada', opened_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE id=? RETURNING *`)

@@ -28,9 +28,9 @@ export class DeliveryService {
   }
 
   list(): DeliveryOrder[] {
-    // Retorna todos exceto cancelados, do mais recente ao mais antigo
+    // Retorna todos os pedidos, do mais recente ao mais antigo
     const rows = getDb()
-      .prepare(`SELECT * FROM delivery_orders WHERE status != 'cancelado' ORDER BY created_at DESC`)
+      .prepare(`SELECT * FROM delivery_orders ORDER BY created_at DESC`)
       .all() as Omit<DeliveryOrder, 'items'>[]
     return rows.map(r => this.hydrate(r))
   }
@@ -38,13 +38,15 @@ export class DeliveryService {
   create(dto: CreateDeliveryOrderDTO): DeliveryOrder {
     const db = getDb()
     const result = db.prepare(`
-      INSERT INTO delivery_orders (client_id, client_name, address, notes)
-      VALUES (@client_id, @client_name, @address, @notes)
+      INSERT INTO delivery_orders (client_id, client_name, address, notes, delivery_fee, entregador)
+      VALUES (@client_id, @client_name, @address, @notes, @delivery_fee, @entregador)
     `).run({
-      client_id:   dto.client_id ?? null,
-      client_name: dto.client_name.trim().slice(0, 150),
-      address:     dto.address.trim().slice(0, 300),
-      notes:       dto.notes?.trim().slice(0, 500) ?? null,
+      client_id:    dto.client_id ?? null,
+      client_name:  dto.client_name.trim().slice(0, 150),
+      address:      dto.address?.trim().slice(0, 300) ?? '',
+      notes:        dto.notes?.trim().slice(0, 500) ?? null,
+      delivery_fee: dto.delivery_fee ?? 0,
+      entregador:   dto.entregador?.trim().slice(0, 100) ?? null,
     })
     const order = this.getById(result.lastInsertRowid as number)
     logActivity({ type: 'delivery_created', entity_id: order.id, title: `Delivery criado: ${order.client_name}` })
@@ -124,6 +126,12 @@ export class DeliveryService {
         }
       }
 
+      // Taxa de entrega como item separado na venda
+      if (order.delivery_fee > 0) {
+        db.prepare(`INSERT INTO sale_items (sale_id, product_name, quantity, unit_price, total) VALUES (?,?,?,?,?)`)
+          .run(saleRow.id, 'Taxa de entrega', 1, order.delivery_fee, order.delivery_fee)
+      }
+
       // Marca como entregue
       db.prepare(`UPDATE delivery_orders SET status = 'entregue', payment_method = ? WHERE id = ?`)
         .run(dto.payment_method, dto.order_id)
@@ -140,8 +148,9 @@ export class DeliveryService {
     })()
   }
 
-  cancel(id: number): DeliveryOrder {
-    getDb().prepare(`UPDATE delivery_orders SET status = 'cancelado' WHERE id = ?`).run(id)
+  cancel(id: number, reason?: string): DeliveryOrder {
+    getDb().prepare(`UPDATE delivery_orders SET status = 'cancelado', cancel_reason = ? WHERE id = ?`)
+      .run(reason?.trim() ?? null, id)
     return this.getById(id)
   }
 

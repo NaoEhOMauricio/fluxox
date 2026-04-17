@@ -382,17 +382,22 @@ export interface DeliveryOrder {
   status:         DeliveryStatus
   payment_method: PaymentMethod | null
   total:          number
+  delivery_fee:   number
+  entregador:     string | null
   notes:          string | null
+  cancel_reason:  string | null
   created_at:     string
   updated_at:     string
   items:          DeliveryItem[]
 }
 
 export interface CreateDeliveryOrderDTO {
-  client_id?:   number | null
-  client_name:  string
-  address:      string
-  notes?:       string
+  client_id?:    number | null
+  client_name:   string
+  address:       string
+  notes?:        string
+  delivery_fee?: number
+  entregador?:   string
 }
 
 export interface AddDeliveryItemDTO {
@@ -505,12 +510,13 @@ export interface FluxoxBridge {
     addItem:     (dto: AddMesaItemDTO)       => Promise<IpcResponse<MesaItem>>
     removeItem:  (item_id: number)           => Promise<IpcResponse<void>>
     closeTable:  (dto: CloseMesaDTO)         => Promise<IpcResponse<Sale>>
+    cancelTable: (id: number, reason?: string) => Promise<IpcResponse<MesaTable>>
   }
   delivery: {
     list:         ()                                    => Promise<IpcResponse<DeliveryOrder[]>>
     create:       (dto: CreateDeliveryOrderDTO)         => Promise<IpcResponse<DeliveryOrder>>
     remove:       (id: number)                          => Promise<IpcResponse<void>>
-    cancel:       (id: number)                          => Promise<IpcResponse<DeliveryOrder>>
+    cancel:       (id: number, reason?: string)          => Promise<IpcResponse<DeliveryOrder>>
     updateStatus: (id: number, status: DeliveryStatus)  => Promise<IpcResponse<DeliveryOrder>>
     addItem:      (dto: AddDeliveryItemDTO)             => Promise<IpcResponse<DeliveryItem>>
     removeItem:   (item_id: number)                     => Promise<IpcResponse<void>>

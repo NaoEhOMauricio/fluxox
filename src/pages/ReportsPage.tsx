@@ -522,12 +522,6 @@ const EVENT_CONFIG: Record<string, { icon: string; label: string; color: string 
   client_deleted:     { icon: '🗑️', label: 'Cliente excluído',        color: 'text-slate-500'  },
 }
 
-const MOVEMENT_LABELS: Record<string, string> = {
-  entrada: 'Entrada',
-  saida:   'Saída',
-  ajuste:  'Ajuste',
-  perda:   'Perda',
-}
 
 function fmtTime(iso: string) {
   return new Date(iso).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })
@@ -564,10 +558,10 @@ function EventCard({ ev }: { ev: ActivityEvent }) {
 
         {/* Meta details */}
         <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-slate-500">
-          {ev.type === 'sale_created' && meta.payment_method && (
+          {ev.type === 'sale_created' && meta.payment_method != null && (
             <span>{PAYMENT_ICONS[meta.payment_method as string] ?? ''} {PAYMENT_LABELS[meta.payment_method as string] ?? String(meta.payment_method)}</span>
           )}
-          {ev.type === 'sale_created' && meta.client_id && (
+          {ev.type === 'sale_created' && meta.client_id != null && (
             <span>👥 cliente vinculado</span>
           )}
           {ev.type === 'caixa_open' && ev.amount != null && ev.amount > 0 && (
@@ -579,11 +573,11 @@ function EventCard({ ev }: { ev: ActivityEvent }) {
           {(['stock_in','stock_out','stock_sale','stock_adjust','stock_loss'] as string[]).includes(ev.type) && meta.quantity != null && (
             <span>{String(meta.quantity)} {String(meta.unit ?? '')} · {String(meta.item_name ?? ev.title)}</span>
           )}
-          {ev.type === 'expense_created' && meta.category && (
+          {ev.type === 'expense_created' && meta.category != null && (
             <span>{EXPENSE_LABELS[String(meta.category)] ?? String(meta.category)}</span>
           )}
-          {meta.notes && <span className="italic">{String(meta.notes)}</span>}
-          {ev.type === 'client_created' && meta.phone && (
+          {meta.notes != null && <span className="italic">{String(meta.notes)}</span>}
+          {ev.type === 'client_created' && meta.phone != null && (
             <span>📞 {String(meta.phone)}</span>
           )}
         </div>

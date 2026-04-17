@@ -7,7 +7,7 @@ export function registerDeliveryIpc(ipcMain: IpcMain): void {
   ipcMain.handle('delivery:list',         async ()           => wrap(() => service.list()))
   ipcMain.handle('delivery:create',       async (_e, dto)    => wrap(() => service.create(dto)))
   ipcMain.handle('delivery:remove',       async (_e, id)     => wrap(() => { service.remove(id) }))
-  ipcMain.handle('delivery:cancel',       async (_e, id)     => wrap(() => service.cancel(id)))
+  ipcMain.handle('delivery:cancel',       async (_e, id, reason) => wrap(() => service.cancel(id, reason)))
   ipcMain.handle('delivery:updateStatus', async (_e, id, st) => wrap(() => service.updateStatus(id, st)))
   ipcMain.handle('delivery:addItem',      async (_e, dto)    => wrap(() => service.addItem(dto)))
   ipcMain.handle('delivery:removeItem',   async (_e, id)     => wrap(() => { service.removeItem(id) }))

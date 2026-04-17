@@ -23,9 +23,10 @@ function ComandaModal({ table, stockItems, onClose, onRefresh }: {
 }) {
   const [items,       setItems]       = useState<MesaItem[]>(table.items)
   const [total,       setTotal]       = useState(table.total)
-  const [addMode,     setAddMode]     = useState(false)
-  const [closing,     setClosing]     = useState(false)
-  const [payment,     setPayment]     = useState<PaymentMethod>('dinheiro')
+  const [addMode,      setAddMode]      = useState(false)
+  const [confirmClose, setConfirmClose] = useState(false)
+  const [closing,      setClosing]      = useState(false)
+  const [payment,      setPayment]      = useState<PaymentMethod>('dinheiro')
 
   // Add item form
   const [codeSearch,  setCodeSearch]  = useState('')
@@ -285,16 +286,35 @@ function ComandaModal({ table, stockItems, onClose, onRefresh }: {
               )}
             </div>
 
-            {!closing ? (
+            {!confirmClose && !closing ? (
+              /* Etapa 1: botão de fechar conta */
               <button
-                onClick={() => setClosing(true)}
+                onClick={() => setConfirmClose(true)}
                 disabled={items.length === 0}
                 className="w-full btn-primary py-2.5 disabled:opacity-40"
               >
                 💳 Fechar conta
               </button>
-            ) : (
+            ) : confirmClose && !closing ? (
+              /* Etapa 2: confirmação */
               <div className="space-y-3">
+                <div className="bg-slate-900/60 rounded-lg px-4 py-3 text-center">
+                  <p className="text-sm text-slate-300">
+                    Fechar a conta de <strong className="text-slate-100">{table.name}</strong>?
+                  </p>
+                  <p className="text-xs text-slate-500 mt-0.5">Total: {fmt.format(total)}</p>
+                </div>
+                <div className="flex gap-2">
+                  <button onClick={() => setConfirmClose(false)} className="btn-ghost flex-1">Não</button>
+                  <button onClick={() => setClosing(true)} className="btn-primary flex-1">
+                    Sim, fechar
+                  </button>
+                </div>
+              </div>
+            ) : (
+              /* Etapa 3: pagamento */
+              <div className="space-y-3">
+                <p className="text-xs text-slate-400 font-medium">Forma de pagamento</p>
                 <div className="grid grid-cols-2 gap-2">
                   {(Object.keys(PAYMENT_LABELS) as PaymentMethod[]).map(m => (
                     <button
@@ -310,7 +330,7 @@ function ComandaModal({ table, stockItems, onClose, onRefresh }: {
                 </div>
                 {closeError && <p className="text-red-400 text-xs">{closeError}</p>}
                 <div className="flex gap-2">
-                  <button onClick={() => setClosing(false)} className="btn-ghost flex-1">Cancelar</button>
+                  <button onClick={() => { setClosing(false); setConfirmClose(false) }} className="btn-ghost flex-1">Cancelar</button>
                   <button onClick={handleClose} disabled={saving} className="btn-primary flex-1">
                     {saving ? 'Finalizando...' : '✅ Confirmar'}
                   </button>
@@ -380,8 +400,11 @@ export default function MesasPage() {
   const [loading,    setLoading]    = useState(true)
   const [showNew,    setShowNew]    = useState(false)
   const [comanda,    setComanda]    = useState<MesaTable | null>(null)
-  const [removingId, setRemovingId] = useState<number | null>(null)
-  const [removeErr,  setRemoveErr]  = useState<string | null>(null)
+  const [removingId,    setRemovingId]    = useState<number | null>(null)
+  const [removeErr,     setRemoveErr]     = useState<string | null>(null)
+  const [cancellingId,  setCancellingId]  = useState<number | null>(null)
+  const [cancelReason,  setCancelReason]  = useState('')
+  const [cancelSaving,  setCancelSaving]  = useState(false)
 
   async function load() {
     const [tRes, sRes] = await Promise.all([
@@ -446,7 +469,8 @@ export default function MesasPage() {
       {!loading && tables.length > 0 && (
         <div className="grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
           {tables.map(table => {
-            const isOcupada = table.status === 'ocupada'
+            const isOcupada    = table.status === 'ocupada'
+            const isCancelling = cancellingId === table.id
             return (
               <div
                 key={table.id}
@@ -455,16 +479,59 @@ export default function MesasPage() {
                     ? 'border-orange-500/40 bg-orange-500/5'
                     : 'border-slate-700 hover:border-slate-500'
                 }`}
-                onClick={() => handleOpen(table)}
+                onClick={() => { if (!isCancelling && removingId !== table.id) handleOpen(table) }}
               >
-                {/* Badge de status */}
-                <span className={`absolute top-3 right-3 text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
-                  isOcupada
-                    ? 'bg-orange-500/20 text-orange-400'
-                    : 'bg-green-500/20 text-green-400'
-                }`}>
-                  {isOcupada ? 'Ocupada' : 'Livre'}
-                </span>
+                {/* Overlay: cancelar consumação com motivo */}
+                {isCancelling && (
+                  <div
+                    className="absolute inset-0 bg-slate-900/95 rounded-xl flex flex-col items-center justify-center gap-3 p-4 z-10"
+                    onClick={e => e.stopPropagation()}
+                  >
+                    <p className="text-sm text-slate-200 font-medium text-center">Cancelar consumação?</p>
+                    <p className="text-xs text-slate-500 text-center">Os itens serão removidos e a mesa voltará para livre.</p>
+                    <input
+                      className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-1.5 text-xs text-slate-200 placeholder-slate-500 focus:outline-none focus:border-red-500"
+                      placeholder="Motivo (opcional)"
+                      value={cancelReason}
+                      onChange={e => setCancelReason(e.target.value)}
+                      autoFocus
+                    />
+                    <div className="flex gap-2 w-full">
+                      <button
+                        onClick={() => { setCancellingId(null); setCancelReason('') }}
+                        className="flex-1 text-xs py-1.5 rounded-lg bg-slate-700 text-slate-300 hover:bg-slate-600"
+                      >Não</button>
+                      <button
+                        onClick={async () => {
+                          setCancelSaving(true)
+                          const res = await window.fluxox.mesa.cancelTable(table.id, cancelReason.trim() || undefined)
+                          setCancelSaving(false)
+                          if (res.ok) { setCancellingId(null); setCancelReason(''); load() }
+                        }}
+                        disabled={cancelSaving}
+                        className="flex-1 text-xs py-1.5 rounded-lg bg-red-600 hover:bg-red-500 disabled:opacity-50 text-white font-medium"
+                      >{cancelSaving ? '...' : 'Cancelar'}</button>
+                    </div>
+                  </div>
+                )}
+
+                {/* Badge de status + X */}
+                <div className="flex items-start justify-between mb-2">
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${
+                    isOcupada
+                      ? 'bg-orange-500/20 text-orange-400'
+                      : 'bg-green-500/20 text-green-400'
+                  }`}>
+                    {isOcupada ? 'Ocupada' : 'Livre'}
+                  </span>
+                  {isOcupada && (
+                    <button
+                      onClick={e => { e.stopPropagation(); setCancellingId(table.id); setCancelReason(''); setRemovingId(null) }}
+                      className="text-slate-600 hover:text-red-400 text-base leading-none transition-colors"
+                      title="Cancelar consumação"
+                    >✕</button>
+                  )}
+                </div>
 
                 <div className="text-3xl mb-2">{isOcupada ? '🍽️' : '⬜'}</div>
                 <p className="font-semibold text-slate-100 text-sm">{table.name}</p>

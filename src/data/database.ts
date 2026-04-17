@@ -122,6 +122,18 @@ function runMigrations(): void {
     );
     CREATE INDEX IF NOT EXISTS idx_mesa_items_table ON mesa_items (table_id);
   `)
+
+  // delivery_orders — novas colunas para DBs antigos
+  const delivCols = db.prepare(`PRAGMA table_info(delivery_orders)`).all() as { name: string }[]
+  if (!delivCols.some(c => c.name === 'delivery_fee')) {
+    db.exec(`ALTER TABLE delivery_orders ADD COLUMN delivery_fee REAL NOT NULL DEFAULT 0`)
+  }
+  if (!delivCols.some(c => c.name === 'cancel_reason')) {
+    db.exec(`ALTER TABLE delivery_orders ADD COLUMN cancel_reason TEXT`)
+  }
+  if (!delivCols.some(c => c.name === 'entregador')) {
+    db.exec(`ALTER TABLE delivery_orders ADD COLUMN entregador TEXT`)
+  }
 }
 
 /** Returns the filesystem path to fluxox.db */
