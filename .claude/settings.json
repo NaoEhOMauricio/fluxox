@@ -1,0 +1,12 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(npm install:*)",
+      "Bash(npm run:*)",
+      "Bash(\"./node_modules/electron/dist/electron.exe\" --no-sandbox --version)",
+      "Read(//c/Users/leona/AppData/Local/Temp/**)",
+      "Bash(powershell -Command \"Stop-Process -Name 'electron' -Force -ErrorAction SilentlyContinue; Stop-Process -Name 'node' -Force -ErrorAction SilentlyContinue\")",
+      "Read(//c/Users/leona/fluxox/**)"
+    ]
+  }
+}
